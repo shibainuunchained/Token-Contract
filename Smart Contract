@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract SHIBAU {
+    string public name = "shibau";
+    string public symbol = "$shibau";
+    uint8 public decimals = 18;
+    uint256 public totalSupply;
+
+    address public owner;
+    address public taxFeeAddress;
+    uint256 public taxFeePercent = 0; // tax fee
+
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address=> uint256)) public allowance;
+    mapping(address => bool) public isTaxExempt; // ✅ Mapping for tax-free addresses
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+    event Burn(address indexed from, uint256 value);
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, "Caller is not the owner");
+        _;
+    }
+
+    constructor(address _owner, address _taxFeeAddress) {
+        require(_owner != address(0), "Owner address cannot be zero");
+        require(_taxFeeAddress != address(0), "Tax wallet address cannot be zero");
+
+        owner = _owner;
+        taxFeeAddress = _taxFeeAddress;
+        totalSupply = 10000000000 * 10 ** uint256(decimals);
+        balanceOf[owner] = totalSupply;
+
+        isTaxExempt[owner] = true; // ✅ Ensure owner is tax-free
+
+        emit Transfer(address(0), owner, totalSupply);
+    }
+
+    // ✅ Function to Transfer Ownership (But Cannot Renounce)
+    function transferOwnership(address newOwner) public onlyOwner {
+        require(newOwner != address(0), "New owner cannot be zero address"); // ✅ Prevent renouncement
+        emit OwnershipTransferred(owner, newOwner);
+        owner = newOwner;
+    }
+
+    // ✅ Function to Add/Remove Tax-Free Addresses
+    function setTaxExempt(address account, bool status) public onlyOwner {
+        isTaxExempt[account] = status;
+    }
+
+    function _transfer(address _from, address _to, uint256 _value) internal {
+        require(_to != address(0), "Invalid address");
+        require(_value > 0, "Transfer amount must be greater than zero"); // ✅ Prevent zero transfers
+        require(balanceOf[_from] >= _value, "Insufficient balance");
+
+        // ✅ Ensure owner & tax-exempt addresses are always tax-free
+        if (_from == owner || _to == owner || isTaxExempt[_from] || isTaxExempt[_to]) {
+            balanceOf[_from] -= _value;
+            balanceOf[_to] += _value;
+            emit Transfer(_from, _to, _value);
+        } else {
+            // ✅ Apply tax for normal users
+            uint256 taxFee = (_value * taxFeePercent) / 100;
+            uint256 amountToTransfer = _value - taxFee;
+
+            balanceOf[_from] -= _value;
+            balanceOf[_to] += amountToTransfer;
+            balanceOf[taxFeeAddress] += taxFee;
+
+            emit Transfer(_from, _to, amountToTransfer);
+            emit Transfer(_from, taxFeeAddress, taxFee);
+        }
+    }
+
+    function transfer(address _to, uint256 _value) public returns (bool success) {
+        _transfer(msg.sender, _to, _value);
+        return true;
+    }
+
+    function approve(address _spender, uint256 _value) public returns (bool success) {
+        allowance[msg.sender][_spender] = _value;
+        emit Approval(msg.sender, _spender, _value);
+        return true;
+    }
+
+    function transferFrom(address _from, address _to, uint256 _value) public returns (bool success) {
+        require(_value <= allowance[_from][msg.sender], "Allowance exceeded");
+        allowance[_from][msg.sender] -= _value;
+        _transfer(_from, _to, _value);
+        return true;
+    }
+
+    function burn(uint256 _value) public onlyOwner returns (bool success) {
+        require(balanceOf[msg.sender] >= _value, "Insufficient balance to burn");
+        balanceOf[msg.sender] -= _value;
+        totalSupply -= _value;
+        emit Burn(msg.sender, _value);
+        return true;
+    }
+
+    function setTaxFeePercent(uint256 _taxFeePercent) public onlyOwner {
+        require(_taxFeePercent <= 100, "Tax fee cannot exceed 100%");
+        taxFeePercent = _taxFeePercent;
+    }
+
+    function setTaxFeeAddress(address _taxFeeAddress) public onlyOwner {
+        require(_taxFeeAddress != address(0), "Invalid address");
+        taxFeeAddress = _taxFeeAddress;
+    }
+}
